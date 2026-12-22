@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- Human Support Dashboard entry page (Milestone 3).
+     Responsibility: the HTML shell (sidebar + main area + toast container) that static/js/app.js fills in.
+     Served by dashboard/server.py at "/". All data comes from the FastAPI support API via the server's /api proxy. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Red Flag Detector · Support Desk</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">!</div>
+        <div>
+          <div class="brand-name">Red Flag Detector</div>
+          <div class="brand-sub">Support desk</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav">
+        <div class="nav-label">Workspace</div>
+        <a href="#/overview" data-route="overview"><span class="nav-icon">▦</span>Overview</a>
+        <a href="#/cases" data-route="cases"><span class="nav-icon">☰</span>All cases<span class="count" id="nav-open" hidden></span></a>
+        <a href="#/cases?assigned=unassigned&amp;status=NEW" data-route="queue"><span class="nav-icon">◎</span>Unassigned queue</a>
+        <a href="#/cases?assigned=me" data-route="mine"><span class="nav-icon">★</span>My cases</a>
+        <a href="#/cases?priority=critical" data-route="critical"><span class="nav-icon">▲</span>Critical</a>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="agent-box">
+          <label for="agent-select">Acting as</label>
+          <select id="agent-select" aria-describedby="agent-role"><option>Loading…</option></select>
+          <div class="agent-role" id="agent-role"></div>
+        </div>
+        <p class="demo-note">Demo agents and teams.</p>
+      </div>
+    </aside>
+    <main class="main" id="view" tabindex="-1" aria-live="polite"></main>
+  </div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

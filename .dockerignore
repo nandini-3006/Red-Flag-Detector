@@ -1,0 +1,21 @@
+# IN SIMPLE WORDS: Files kept out of the Docker image (secrets, virtual environment, local data).
+# Secrets reach containers through compose's env_file at run time, never through the image.
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+data/
+speech/
+*.db
+**/__pycache__/
+*.pyc
+.git/
+.gitignore
+.vscode/
+.idea/
+docs/
+README.md
+Dockerfile
+docker-compose.yml
+.dockerignore

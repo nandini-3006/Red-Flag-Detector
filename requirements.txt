@@ -1,0 +1,20 @@
+# IN SIMPLE WORDS: The Python libraries the project needs; installed with pip install -r requirements.txt.
+fastapi>=0.115
+pydantic>=2.9
+pydantic-settings>=2.6
+uvicorn>=0.32
+google-genai>=3.9
+# Agent 2: Scam Intelligence Platform
+sqlalchemy>=2.0
+psycopg[binary]>=3.2
+pgvector>=0.3
+sentence-transformers>=3.0
+# LangGraph milestone: one Agent 3 conversation graph + PostgreSQL checkpoints, Redis cache, Celery workers
+langgraph>=1.0
+langgraph-checkpoint-postgres>=3.0
+langgraph-checkpoint-sqlite>=3.0
+psycopg-pool>=3.2
+redis>=5.0
+celery[redis]>=5.4
+# test only (in-process fake Redis used by scripts/test_agent3.py)
+fakeredis>=2.20

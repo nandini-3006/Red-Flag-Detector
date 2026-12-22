@@ -1,0 +1,147 @@
+{
+  "name": "RFD - Deliver case notifications (SIMULATED)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "91ab388c-dc95-4f6e-a3ee-d23f74319af6",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://api:8000/api/v1/automation/notifications/claim",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"limit\": 20}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "0bcb9c8c-18cf-4d1d-b8e2-62778e056f95",
+      "name": "Claim pending notifications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      },
+      "id": "fc229274-8119-4091-83a1-6c4e80e59e8d",
+      "name": "One item per notification",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a17b038f-caa5-45d6-845c-444066f6388e",
+      "name": "Deliver (SIMULATED - replace with Kipps WhatsApp send later)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://api:8000/api/v1/automation/notifications/{{ $json.id }}/delivered",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"channel\": \"simulated\"}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "979e7cfd-a43c-4c9b-a746-bbd5b34aabf6",
+      "name": "Mark delivered",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Claim pending notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim pending notifications": {
+      "main": [
+        [
+          {
+            "node": "One item per notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per notification": {
+      "main": [
+        [
+          {
+            "node": "Deliver (SIMULATED - replace with Kipps WhatsApp send later)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deliver (SIMULATED - replace with Kipps WhatsApp send later)": {
+      "main": [
+        [
+          {
+            "node": "Mark delivered",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "meta": {
+    "note": "Backend is the source of truth. Nothing is sent to WhatsApp: the NoOp node stands in for delivery."
+  }
+}

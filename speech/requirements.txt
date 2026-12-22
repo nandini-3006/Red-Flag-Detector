@@ -1,0 +1,6 @@
+# IN SIMPLE WORDS: Libraries of the optional speech service (its own Python 3.12 environment, see README "Voice").
+fastapi==0.168.3
+uvicorn==0.58.0
+faster-whisper==1.2.1
+av==19.1.0
+numpy==2.5.5

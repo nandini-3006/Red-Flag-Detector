@@ -1,0 +1,643 @@
+{
+  "name": "RFD - deliver notifications to WhatsApp (free text via Kipps' WhatsApp account, or Kipps template)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "b8a35e4a-25c2-4fa4-8ee7-bb11fd6adfc5",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "76735afe-7490-4583-8b0e-c3b8cdab5b4e",
+              "name": "api_url",
+              "value": "http://127.0.0.1:8001",
+              "type": "string"
+            },
+            {
+              "id": "3b538028-d652-490d-be34-9eb0a7ee0753",
+              "name": "kipps_url",
+              "value": "https://backend.kipps.ai",
+              "type": "string"
+            },
+            {
+              "id": "cf7048bb-8a67-47b7-aa37-e19514e832be",
+              "name": "template_name",
+              "value": "rfd_case_update",
+              "type": "string"
+            },
+            {
+              "id": "d7e65a34-220a-4dc8-94ed-54a7f644b7a5",
+              "name": "agent_uuid",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "9f240b64-23c4-4a57-829a-f726647b059f",
+              "name": "send_mode",
+              "value": "meta_text",
+              "type": "string"
+            },
+            {
+              "id": "b32b95cf-a185-4cc6-8937-beefdb56cc64",
+              "name": "meta_graph_version",
+              "value": "v23.0",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b05d3675-174e-42a7-9488-b9fd6284b61d",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.api_url }}/api/v1/automation/notifications/claim",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"limit\": 20}",
+        "options": {
+          "timeout": 20000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "cebe7a87-3448-4cfa-94e0-53c745663303",
+      "name": "Claim pending notifications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        600,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "items",
+        "options": {}
+      },
+      "id": "07d9a9e7-82fe-4019-9e5b-0ce3823a586f",
+      "name": "One item per notification",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "54065ae4-4f51-46ca-963d-300347cab7bc",
+              "leftValue": "={{ $json.rfd_contact }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7c2b97da-a797-426f-814a-6aa26691cf3f",
+      "name": "WhatsApp user?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.kipps_url }}/api/v1/contacts/contacts/filter/",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({filters: [{field: 'custom_' + $('Get Kipps custom fields').all().map(i => i.json).find(f => f.name === 'rfd_contact').id, operator: 'equals', value: $json.rfd_contact}], filter_logic: 'AND'}) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "ef194b6d-c91c-47bb-b7c8-4dec9c6fe555",
+      "name": "Find Kipps contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// The notification this answer belongs to, and the phone number of the Kipps contact (if one was found)\nconst n = $('One item per notification').item.json;\nconst r = $json.body ?? $json;\nconst list = Array.isArray(r) ? r : (r.contacts || r.results || r.data || (r.phone_number ? [r] : []));\nconst c = list.find(x => x && x.phone_number);\nconst err = $json.statusCode >= 300 ? `Kipps contact search failed: HTTP ${$json.statusCode}` : 'Kipps contact not found for this rfd_contact';\nlet phone = c ? String(c.phone_number).replace(/\\D/g, '') : '';\n// Kipps keeps the country code separately (e.g. 91 + 10 digits); WhatsApp needs the full number\nconst cc = c ? String(c.country_code ?? '').replace(/\\D/g, '') : '';\nif (cc && phone.length <= 10) phone = cc + phone;\nreturn { json: { id: n.id, phone, text: n.template_text, full_text: n.text, error: c ? '' : err } };"
+      },
+      "id": "8b935c19-4d0d-4ad0-9805-2888052351a9",
+      "name": "Pick phone number",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "dcafb44d-11e4-41e7-b1bc-10449f4eded8",
+              "leftValue": "={{ $json.phone }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3179bd28-8e1a-43c8-b131-1a7954af01b1",
+      "name": "Contact found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.kipps_url }}/integrations/external/whatsapp/send-template/",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({to: $json.phone, template_name: $('Settings').first().json.template_name, parameters: [$json.text]}, $('Settings').first().json.agent_uuid ? {agent_uuid: $('Settings').first().json.agent_uuid} : {})) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "c3d7d7ed-cdc3-4a54-ad6a-78ea9bb31cc7",
+      "name": "Send WhatsApp template (Kipps)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        -50
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "ee605edc-51ad-4a82-989b-85c43c9d2884",
+              "leftValue": "={{ $json.statusCode }}",
+              "rightValue": 300,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "89f10d8f-5456-416f-800b-889dce08369a",
+      "name": "Sent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.api_url }}/api/v1/automation/notifications/{{ $('Pick phone number').item.json.id }}/delivered",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({channel: $('Settings').first().json.send_mode === 'meta_text' ? 'meta_text' : 'kipps'}) }}",
+        "options": {
+          "timeout": 20000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "a8e7a604-5770-4683-9d51-e54dd26b4d81",
+      "name": "Mark delivered",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        -250
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.api_url }}/api/v1/automation/notifications/{{ $('Pick phone number').item.json.id }}/failed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({error: ($json.error || ('Send failed: HTTP ' + $json.statusCode + ' ' + (($json.body && $json.body.error && $json.body.error.message) || JSON.stringify($json.body || '')).slice(0, 200)))}) }}",
+        "options": {
+          "timeout": 20000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "cda9a7a0-ee89-4ced-ae59-2b43b823c786",
+      "name": "Mark failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.api_url }}/api/v1/automation/notifications/{{ $json.id }}/delivered",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"channel\": \"simulated\"}",
+        "options": {
+          "timeout": 20000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "fc4d74a7-87d1-4388-8c5a-4dfe92877a1a",
+      "name": "Mark delivered (not WhatsApp: test chat)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').first().json.kipps_url }}/api/v1/contacts/custom-fields/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "994cb88e-0a26-485b-b35c-8dcb24393b0c",
+      "name": "Get Kipps custom fields",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "26a9abc8-278a-4985-b99a-ac0e78e23be7",
+              "leftValue": "={{ $('Settings').first().json.send_mode }}",
+              "rightValue": "meta_text",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ccad9b3e-f484-47ed-94f6-e53780cbd534",
+      "name": "Free text via Meta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1800,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('Settings').first().json.meta_graph_version }}/{{ $('Get Kipps WhatsApp account').all().map(i => i.json).find(a => a.whatsapp_phone_no_id && a.whatsapp_access_token).whatsapp_phone_no_id }}/messages",
+        "authentication": "none",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({messaging_product: 'whatsapp', recipient_type: 'individual', to: $json.phone, type: 'text', text: { preview_url: false, body: $json.full_text } }) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $('Get Kipps WhatsApp account').all().map(i => i.json).find(a => a.whatsapp_phone_no_id && a.whatsapp_access_token).whatsapp_access_token }}"
+            }
+          ]
+        }
+      },
+      "id": "4d92911d-76f2-4fd4-83d0-a4300cb1ed52",
+      "name": "Send WhatsApp text (Meta, free within 24 h)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        -250
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Settings').first().json.kipps_url }}/integrations/whatsapp-user/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "ee9b39ee-12c9-4808-bb9e-d48cf6b28355",
+      "name": "Get Kipps WhatsApp account",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        450,
+        0
+      ],
+      "executeOnce": true,
+      "notes": "Reads the phone number ID and WhatsApp token Kipps already saved, so no Meta setup is needed."
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Get Kipps custom fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Kipps custom fields": {
+      "main": [
+        [
+          {
+            "node": "Get Kipps WhatsApp account",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim pending notifications": {
+      "main": [
+        [
+          {
+            "node": "One item per notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per notification": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp user?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp user?": {
+      "main": [
+        [
+          {
+            "node": "Find Kipps contact",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark delivered (not WhatsApp: test chat)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Kipps contact": {
+      "main": [
+        [
+          {
+            "node": "Pick phone number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick phone number": {
+      "main": [
+        [
+          {
+            "node": "Contact found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contact found?": {
+      "main": [
+        [
+          {
+            "node": "Free text via Meta?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free text via Meta?": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp text (Meta, free within 24 h)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send WhatsApp template (Kipps)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp text (Meta, free within 24 h)": {
+      "main": [
+        [
+          {
+            "node": "Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp template (Kipps)": {
+      "main": [
+        [
+          {
+            "node": "Sent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [
+          {
+            "node": "Mark delivered",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Kipps WhatsApp account": {
+      "main": [
+        [
+          {
+            "node": "Claim pending notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

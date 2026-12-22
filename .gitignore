@@ -1,0 +1,14 @@
+# IN SIMPLE WORDS: Files Git must never save (secrets in .env, the virtual environment, local databases).
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+ngrok.yml
+*.log
+data/
+speech/models/
+
+# Screen recordings (large, and they can show personal phone numbers)
+video/
+*.mp4

@@ -1,0 +1,211 @@
+# IN SIMPLE WORDS: Starts the whole system with one command, in the right order: database, Redis, setup step, API
+# (Agent 3 LangGraph), background workers (Celery) and the human support dashboard.
+# Full Red Flag Detector stack:  docker compose up --build
+#
+#   db         PostgreSQL 17 + pgvector: the permanent source of truth (conversations, incidents, support cases,
+#              intelligence, embeddings, LangGraph checkpoints). Data in the "pgdata" volume. Not published.
+#   redis      Redis 7: fast temporary conversation cache (conversation:{hashed key}:history/state/summary) and the
+#              Celery queue. Data in the "redisdata" volume (append-only file). Not published. Losing it loses no
+#              conversation data: the API rebuilds the cache from PostgreSQL.
+#   init       one-shot: tables + pgvector extension + indexes, LangGraph checkpoint tables, embedding model download
+#   api        FastAPI + the Agent 3 LangGraph: /api/v1/message (WhatsApp/Kipps and scripts/chat.py), /api/v1/agent3
+#              (debug: graph path), /api/v1/support/* (dashboard), /health, /health/details
+#   worker     Celery worker: intelligence collection cycles, support-case notifications, checkpoint cleanup
+#   scheduler  Celery beat: queues collection every INTEL_COLLECTION_INTERVAL_MINUTES and the daily cleanup
+#              (replaces the old `python -m app.intelligence.worker run` loop; that command still works by hand)
+#   dashboard  Human Support Dashboard (./dashboard): http://127.0.0.1:${DASHBOARD_PORT:-8080}
+#              Talks only to the api service (http://api:8000/api/v1/support/*); never to PostgreSQL or Redis.
+#              Needs SUPPORT_API_KEY in .env (the same key is given to api and dashboard).
+#   Demo cases (development only, explicit):  docker compose exec api python -m app.demo.seed_support
+#
+# Your .env (GEMINI_API_KEY, CONVERSATION_HASH_SALT, ...) is passed to the app containers at run time; it is not
+# copied into the image. Database / Redis addresses below override any value in .env (service names, never localhost).
+
+x-backend: &backend
+  build: .
+  image: red-flag-detector:local
+  env_file:
+    - path: .env
+      required: false
+  environment: &backend-env
+    DATABASE_URL: postgresql+psycopg://redflag:${POSTGRES_PASSWORD:-redflag-local}@db:5432/redflag
+    PGVECTOR_ENABLED: "true"
+    HF_HOME: /models
+    # The worker container does collection; the API must not run a second collector.
+    INTEL_SCHEDULER_ENABLED: "false"
+    # "production" makes the demo seed command refuse to run (Milestone 3) and requires CONVERSATION_HASH_SALT.
+    APP_ENV: ${APP_ENV:-development}
+    # Agent 1 + Agent 3 graph on (the API's own default is off for the Day-1 reply). .env can still set false.
+    TRIAGE_ENABLED: ${TRIAGE_ENABLED:-true}
+    # LangGraph checkpoints in PostgreSQL (thread_id = hashed conversation key); Redis cache + Celery queue.
+    LANGGRAPH_CHECKPOINT: ${LANGGRAPH_CHECKPOINT:-postgres}
+    REDIS_URL: redis://redis:6379/0
+    CELERY_BROKER_URL: redis://redis:6379/1
+  volumes:
+    - hf-cache:/models
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: redflag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-redflag-local}
+      POSTGRES_DB: redflag
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U redflag -d redflag"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    # Not published to the host. Inspect with: docker compose exec db psql -U redflag -d redflag
+
+  redis:
+    image: redis:7.4-alpine
+    # Append-only persistence keeps queued Celery tasks across restarts. Only keys with a TTL (the conversation
+    # cache) may be evicted under memory pressure, never queued tasks.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "${REDIS_MAXMEMORY:-256mb}", "--maxmemory-policy", "volatile-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    # Not published to the host. Inspect with: docker compose exec redis redis-cli --scan --pattern 'conversation:*'
+
+  init:
+    <<: *backend
+    command:
+      - sh
+      - -c
+      - >-
+        python -m app.intelligence.worker init-db &&
+        python -m app.graph.checkpointer setup &&
+        (python -m app.intelligence.worker warmup ||
+        echo "embedding warm-up failed; search will use keywords until the model loads")
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *backend-env
+      # Local defaults: the port below is bound to 127.0.0.1 only. Set these to false in .env before
+      # exposing the API through a tunnel.
+      INVESTIGATION_DEBUG_ENDPOINT: ${INVESTIGATION_DEBUG_ENDPOINT:-true}
+      OBSERVATIONS_ENDPOINT_ENABLED: ${OBSERVATIONS_ENDPOINT_ENABLED:-true}
+      AGENT3_DEBUG_ENDPOINT: ${AGENT3_DEBUG_ENDPOINT:-true}
+      # Support API for the dashboard (Milestone 2/3). Requests are refused (503) until SUPPORT_API_KEY is set in .env.
+      # The API port is bound to 127.0.0.1; set SUPPORT_API_ENABLED=false in .env before tunnelling the API.
+      SUPPORT_API_ENABLED: ${SUPPORT_API_ENABLED:-true}
+      # Key n8n sends to /api/v1/automation/* (case notifications + follow-ups). Empty = those endpoints answer 503.
+      AUTOMATION_API_KEY: ${AUTOMATION_API_KEY:-}
+      # Voice: set VOICE_ENABLED=true in .env and start the speech container (docker compose --profile voice up -d).
+      SPEECH_SERVICE_URL: http://speech:8096
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.tasks.celery_app", "worker", "--loglevel=INFO", "--concurrency=${WORKER_CONCURRENCY:-2}"]
+    # Celery finishes the running task on SIGTERM (warm shutdown); acks_late re-queues it if the worker dies.
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.tasks.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10 | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  scheduler:
+    <<: *backend
+    # Exactly one beat process: it only puts jobs on the queue; the worker runs them.
+    command: ["celery", "-A", "app.tasks.celery_app", "beat", "--loglevel=INFO", "--schedule", "/tmp/celerybeat-schedule"]
+    depends_on:
+      redis:
+        condition: service_healthy
+      worker:
+        condition: service_started
+
+  dashboard:
+    build: ./dashboard
+    image: red-flag-detector-dashboard:local
+    environment:
+      BACKEND_URL: http://api:8000
+      SUPPORT_API_KEY: ${SUPPORT_API_KEY:-}
+      DASHBOARD_HOST: 0.0.0.0
+      DASHBOARD_PORT: "8080"
+    ports:
+      # Local only: the dashboard has no login of its own (demo-level agent picker).
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:8080"
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # n8n (optional): runs the case-notification delivery and follow-up schedules (n8n/README.md). Not started by a
+  # plain `docker compose up`; start it with: docker compose --profile automation up -d n8n
+  # Delivery is SIMULATED (no WhatsApp / Kipps yet). Import n8n/workflows/*.json and add the Header Auth credential.
+  n8n:
+    image: n8nio/n8n:1.123.110  # the version the workflows were tested with (outside Docker)
+    profiles: ["automation"]
+    environment:
+      GENERIC_TIMEZONE: Asia/Kolkata
+      TZ: Asia/Kolkata
+      N8N_SECURE_COOKIE: "false"  # plain http on 127.0.0.1 only
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Speech (optional): voice note -> text, local model. Start it with:
+  # docker compose --profile voice up -d   (first download the model into ./speech/models, see README "Voice")
+  # Not published to the host; only the api container talks to it.
+  speech:
+    build: ./speech
+    image: red-flag-detector-speech:local
+    profiles: ["voice"]
+    volumes:
+      - ./speech/models:/speech/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8096/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  hf-cache:
+  n8n-data:

@@ -1,0 +1,3 @@
+# Human Support Dashboard server dependencies (Milestone 3): Starlette app + uvicorn. No frontend build tools.
+starlette>=0.40
+uvicorn>=0.30
