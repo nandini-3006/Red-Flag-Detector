@@ -50,8 +50,4 @@
 
 ![Future Scope](slides/slide-12.png)
 
-PYTHON GENERATES VERDICTS; GEMINI EXPLAINS EVIDENCE. INVALID AI REPLIES TRIGGER SAFE TEMPLATE FALLBACKS. 
-
-## 13. Thank You
-
 ![Thank You](slides/slide-13.png)
