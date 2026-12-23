@@ -4,6 +4,9 @@
 📄 **Full presentation (PDF):** [Red_flag_detector_final.pdf](Red_flag_detector_final.pdf)
 
 
+
+**Explanation Video:** https://drive.google.com/file/d/1da9NbJPOzx8tVrdj6Bryi4mWqUdMWjTV/view?usp=sharing
+
 **Demo Video:** https://drive.google.com/file/d/1A97xzrJIZ1mdkH_kN2ef4uR1EE8uYlac/view?usp=sharing
 ## 🛡 REDFLAG DETECTOR 
 
