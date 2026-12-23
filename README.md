@@ -2,7 +2,7 @@
 
 
 📄 **Full presentation (PDF):** [Red_flag_detector_final.pdf](Red_flag_detector_final.pdf)
-**Demo Video:**[Demo_video_link}https://drive.google.com/file/d/1A97xzrJIZ1mdkH_kN2ef4uR1EE8uYlac/view?usp=sharing
+**Demo Video:** https://drive.google.com/file/d/1A97xzrJIZ1mdkH_kN2ef4uR1EE8uYlac/view?usp=sharing
 ## 🛡 REDFLAG DETECTOR 
 
 
